@@ -15,6 +15,10 @@ import org.springframework.web.multipart.MultipartFile;
 
 import javax.annotation.security.PermitAll;
 import java.io.IOException;
+import java.io.InputStream;
+import com.tduck.cloud.storage.util.ImageThumbnail;
+import com.tduck.cloud.storage.cloud.OssStorageService;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * 表单文件上传
@@ -23,6 +27,7 @@ import java.io.IOException;
  * @description : 上传文件
  * @create : 2020-11-27 14:00
  **/
+@Slf4j
 @RestController
 @RequiredArgsConstructor
 public class UploadFileController {
@@ -50,7 +55,7 @@ public class UploadFileController {
                 CharUtil.DOT +
                 FileUtil.extName(file.getOriginalFilename());
         OssStorageFactory.checkAllowedExtension(file, MimeTypeUtils.MimeTypeEnum.valueOf(fileType).getExtensions());
-        String url = OssStorageFactory.getStorageService().upload(file.getInputStream(), path);
+        String url = uploadWithThumbnail(file, path);
         return Result.success(url);
     }
 
@@ -78,8 +83,23 @@ public class UploadFileController {
                 CharUtil.DOT +
                 FileUtil.extName(file.getOriginalFilename());
         OssStorageFactory.checkAllowedExtension(file, MimeTypeUtils.MimeTypeEnum.valueOf(fileType).getExtensions());
-        String url = OssStorageFactory.getStorageService().upload(file.getInputStream(), path);
+        String url = uploadWithThumbnail(file, path);
         return Result.success(url);
     }
 
+    private String uploadWithThumbnail(MultipartFile file, String path) throws IOException {
+        OssStorageService storage = OssStorageFactory.getStorageService();
+        String url;
+        try (InputStream original = file.getInputStream()) {
+            url = storage.upload(original, path);
+        }
+        if (url != null && !url.isEmpty() && ImageThumbnail.supports(path) && file.getSize() <= 32L * 1024 * 1024) {
+            try (InputStream input = file.getInputStream()) {
+                storage.upload(ImageThumbnail.create(input), path + ImageThumbnail.SUFFIX);
+            } catch (IOException | RuntimeException ex) {
+                log.warn("缩略图生成或保存失败，保留原图 {}", path, ex);
+            }
+        }
+        return url;
+    }
 }
